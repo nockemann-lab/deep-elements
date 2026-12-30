@@ -640,7 +640,10 @@
       delete s.hiddenElementMap[cell];
     } else {
       SFX.glint();
-      Game.ui.addLog("❓", "Something glinted in the earth... it's still buried here - come back with a Geiger Counter!", "");
+      // The earth closes again behind the miner and still holds up a boulder or
+      // barrel above it, so say why right there and not only in the log
+      Game.action.showLabel(step.nx, step.ny, "Hidden find: needs Geiger", "#c9a2ff");
+      Game.ui.addLog("❓", "Something glinted in the earth... it's still buried here, so the earth closes again behind you - come back with a Geiger Counter!", "");
     }
   }
 

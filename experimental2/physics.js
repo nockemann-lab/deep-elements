@@ -64,7 +64,7 @@
           delete s.hazardFalling[self.boulderKey(x, y)];
           s.hazardFalling[self.boulderKey(x, y + 1)] = true;
         }
-        else if ((hBelow === T.BOULDER || hBelow === T.ROCK || hBelow === T.WALL || hBelow === T.HAZARD || hBelow === T.EARTH || hBelow === T.EARTH_RICH || hBelow === T.ROLL_BARREL || hBelow === T.ICE || hBelow === T.SPIDER_NEST || hBelow === T.BASALT) && s.hazardFalling[self.boulderKey(x, y)]) {
+        else if ((hBelow === T.BOULDER || hBelow === T.ROCK || hBelow === T.WALL || hBelow === T.HAZARD || hBelow === T.EARTH || hBelow === T.EARTH_RICH || hBelow === T.HIDDEN_ELEM || hBelow === T.WATER_SRC || hBelow === T.LAVA_SRC || hBelow === T.ROLL_BARREL || hBelow === T.ICE || hBelow === T.SPIDER_NEST || hBelow === T.BASALT) && s.hazardFalling[self.boulderKey(x, y)]) {
           // Barrel landed on something solid after falling - toxic explosion!
           s.grid[y][x] = T.EMPTY;
           delete s.hazardFalling[self.boulderKey(x, y)];

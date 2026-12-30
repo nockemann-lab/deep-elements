@@ -723,6 +723,24 @@
       check("a toxic barrel is pushed sideways", pos() === "5,3" && at(6, 3) === T.HAZARD);
       scene([[5, 3, T.HAZARD], [6, 3, T.EARTH]]); right();
       check("a blocked toxic barrel does not move", pos() === "4,3");
+      // Earth that hides a bonus element closes again behind a miner without the
+      // Geiger counter, and holds up what rests on it. That has to be said on the spot.
+      var labels = [], showLabel = Game.action.showLabel;
+      Game.action.showLabel = function(x, y, text) { labels.push(x + "," + y + " " + text); };
+      try {
+        scene([[5, 2, T.HAZARD]], { hiddenElems: [{ key: "Ag", x: 5, y: 3 }] });
+        right(); right(); for (var hg = 0; hg < 4; hg++) Game.physics.applyGravity();
+        check("a barrel stays up on earth that hides a bonus element", at(5, 2) === T.HAZARD && at(5, 3) === T.HIDDEN_ELEM && s.running);
+        check("a label over that earth says why it closed again", labels.length === 1 && labels[0].indexOf("5,3 ") === 0 && /Geiger/.test(labels[0]), labels.join("; "));
+      } finally { Game.action.showLabel = showLabel; }
+      [["hidden element", T.HIDDEN_ELEM], ["spring", T.WATER_SRC], ["lava vein", T.LAVA_SRC]].forEach(function(ground) {
+        var hidden = ground[1] === T.HIDDEN_ELEM;
+        scene([[8, 1, T.HAZARD]].concat(hidden ? [] : [[8, 4, ground[1]]]), hidden ? { hiddenElems: [{ key: "Ag", x: 8, y: 4 }] } : {});
+        var fx = s.explosionEffects.length;
+        for (var g = 0; g < 6; g++) Game.physics.applyGravity();
+        check("a barrel that falls onto earth with a " + ground[0] + " explodes",
+          s.explosionEffects.length > fx && at(8, 3) !== T.HAZARD && !Object.keys(s.hazardFalling).length, at(8, 3) + " " + JSON.stringify(s.hazardFalling));
+      });
       scene([[5, 3, T.ROLL_BARREL]]); right();
       check("a rolling barrel is set rolling", pos() === "5,3" && s.rollingBarrels.length === 1 && s.rollingBarrels[0].dx === 1);
       scene([[4, 2, T.ROLL_BARREL]]); Game.loop.movePlayer(0, -1);
