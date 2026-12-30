@@ -141,43 +141,54 @@
     s.screenShake = 3; s.screenShakeTime = Date.now();
     Game.action.showLabel(x, y, "+" + points, m.c[1], true);
     reveal = { x, y, m, first, start: performance.now() };
-    Game.ui.showHint({ icon: '<img class="mineral-icon" alt="" src="' + picture(m, 48).toDataURL() + '">', silent: true,
+    Game.ui.showHint({ icon: '<img class="mineral-icon" alt="" src="' + picture(m, 96).toDataURL() + '">', silent: true,
       title: (first ? "NEW MINERAL: " : "") + m.name.toUpperCase() + " · " + m.formula,
       text: m.fact + (s.mode === "custom" ? " <em>Crystal pocket " + s.pocketsFound + " of " + s.pocketsTotal + ".</em>" : "") });
     updateButton();
   }
 
   // ─── Pictures ───
-  const PICTURE = 30;
+  const PICTURE = 30;                                  // the sheet they are drawn on, in units
   function picture(m, size) {
     return scenery.cached("mineral" + m.id + size, () => {
-      const n = PICTURE, art = new scenery.Pixels(n, n), [dark, mid, light] = m.c, mix = scenery.mix;
-      const deep = mix(dark, "#0a0820", .35);
+      const art = new scenery.Art(size, PICTURE), g = art.g, [dark, mid, light] = m.c, mix = scenery.mix;
+      const deep = mix(dark, "#0a0820", .35), bright = mix(light, "#ffffff", .5);
       const R = gfx.terrainRng(m.id.length * 71 + m.id.charCodeAt(0));
+      // a face that is lighter at one end than at the other
+      const face = (points, from, to) => {
+        const a = points[0], b = points[Math.floor(points.length / 2)], fill = g.createLinearGradient(a[0], a[1], b[0], b[1]);
+        fill.addColorStop(0, from); fill.addColorStop(1, to);
+        art.shape(points, /** @type {any} */ (fill));
+      };
       // crystal standing on a point of the matrix: left face lit, right face dark
       const prism = (x, y, w, h, lean) => {
-        const p = (u, v) => [(x + lean * (1 - v) + u * w) / n, (y - h + v * h) / n];
-        art.poly([p(0, .22), p(.42, 0), p(.42, 1), p(0, 1)], light);
-        art.poly([p(.3, .1), p(.42, 0), p(.72, .16), p(.72, 1), p(.3, 1)], mid);
-        art.poly([p(.72, .12), p(1, .28), p(1, 1), p(.72, 1)], dark);
-        art.poly([p(.42, 0), p(1, .28), p(.72, .3)], mix(mid, light, .5));
+        const p = (u, v) => [x + lean * (1 - v) + u * w, y - h + v * h];
+        face([p(0, .22), p(.42, 0), p(.42, 1), p(0, 1)], light, mix(mid, light, .55));
+        face([p(.3, .1), p(.42, 0), p(.72, .16), p(.72, 1), p(.3, 1)], mix(mid, light, .3), mid);
+        face([p(.72, .12), p(1, .28), p(1, 1), p(.72, 1)], mix(dark, mid, .3), dark);
+        art.shape([p(.42, 0), p(1, .28), p(.72, .3)], mix(mid, light, .5));
+        art.line([p(.3, .98), p(.3, .14), p(.42, 0)], .3, bright);
+        art.line([p(.12, .5), p(.12, .85)], .3, bright);
       };
       const cube = (x, y, a) => {
         const h = a * .42;
-        art.poly([[x / n, y / n], [(x + a) / n, (y + h) / n], [x / n, (y + 2 * h) / n], [(x - a) / n, (y + h) / n]], light);
-        art.poly([[(x - a) / n, (y + h) / n], [x / n, (y + 2 * h) / n], [x / n, (y + 2 * h + a) / n], [(x - a) / n, (y + h + a) / n]], mid);
-        art.poly([[(x + a) / n, (y + h) / n], [x / n, (y + 2 * h) / n], [x / n, (y + 2 * h + a) / n], [(x + a) / n, (y + h + a) / n]], dark);
+        face([[x, y], [x + a, y + h], [x, y + 2 * h], [x - a, y + h]], bright, light);
+        face([[x - a, y + h], [x, y + 2 * h], [x, y + 2 * h + a], [x - a, y + h + a]], mix(mid, light, .3), mid);
+        face([[x + a, y + h], [x, y + 2 * h], [x, y + 2 * h + a], [x + a, y + h + a]], mix(dark, mid, .35), dark);
+        art.line([[x - a, y + h], [x, y + 2 * h], [x + a, y + h]], .3, bright);
+        art.line([[x, y + 2 * h], [x, y + 2 * h + a]], .25, light);
       };
       const octahedron = (x, y, a) => {
-        const t = [x / n, (y - a * 1.15) / n], b = [x / n, (y + a * 1.15) / n], l = [(x - a) / n, y / n], r = [(x + a) / n, y / n], f = [(x - a * .15) / n, (y + a * .22) / n];
-        art.poly([t, l, f], light).poly([t, f, r], mid).poly([b, l, f], mix(mid, dark, .45)).poly([b, f, r], dark);
+        const t = [x, y - a * 1.15], b = [x, y + a * 1.15], l = [x - a, y], r = [x + a, y], f = [x - a * .15, y + a * .22];
+        face([t, l, f], bright, light); face([t, f, r], mix(mid, light, .35), mid);
+        face([b, l, f], mix(mid, dark, .45), mix(mid, dark, .2)); face([b, f, r], dark, mix(dark, mid, .3));
+        art.line([l, f, r], .3, bright); art.line([t, f], .3, bright);
       };
       const ball = (x, y, r) => {
-        for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
-          const d = Math.hypot(i, j) / r; if (d > 1.02) continue;
-          const v = -(i + j * 1.2) / r;
-          art.set(x + i, y + j, v > .85 ? light : v > .1 ? mix(mid, light, .25) : v > -.6 ? mid : dark);
-        }
+        const shade = g.createRadialGradient(x - r * .4, y - r * .45, r * .05, x - r * .1, y - r * .1, r * 1.15);
+        shade.addColorStop(0, light); shade.addColorStop(.35, mix(mid, light, .25)); shade.addColorStop(.7, mid); shade.addColorStop(1, dark);
+        g.fillStyle = shade; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+        art.dot(x - r * .42, y - r * .48, r * .2, bright, r * .12, -.7);
       };
       switch (m.habit) {
         case "prism": prism(2, 27, 7, 13, -1); prism(20, 27, 7, 14, 2); prism(9, 28, 11, 26, 0); break;
@@ -186,21 +197,23 @@
         case "botryoidal": ball(9, 17, 6); ball(21, 18, 6); ball(15, 11, 7); ball(15, 21, 6); break;
         case "plates":
           for (let i = 0; i < 6; i++) { const y = 25 - i * 3.6, x = 4 + (i % 2) * 3 + i * .5, w = 21 - i * 1.6;
-            art.poly([[x / n, y / n], [(x + w * .3) / n, (y - 4) / n], [(x + w) / n, (y - 3) / n], [(x + w * .74) / n, (y + 1.5) / n]], i % 2 ? mid : mix(mid, light, .45));
-            art.poly([[x / n, y / n], [(x + w * .74) / n, (y + 1.5) / n], [(x + w * .74) / n, (y + 3.2) / n], [x / n, (y + 1.6) / n]], dark); }
+            face([[x, y], [x + w * .3, y - 4], [x + w, y - 3], [x + w * .74, y + 1.5]], i % 2 ? mix(mid, light, .3) : light, mid);
+            face([[x, y], [x + w * .74, y + 1.5], [x + w * .74, y + 3.2], [x, y + 1.6]], mix(dark, mid, .3), dark);
+            art.shape([[x + w * .74, y + 1.5], [x + w, y - 3], [x + w, y - 1.5], [x + w * .74, y + 3.2]], deep);
+            art.line([[x, y], [x + w * .74, y + 1.5], [x + w, y - 3]], .28, bright); }
           break;
         case "blade": prism(3, 28, 5, 18, -1); prism(20, 28, 6, 19, 4); prism(10, 28, 8, 26, 1); break;
         case "wire":
-          for (let i = 0; i < 5; i++) for (let t = 0; t < 22; t++) {
-            const x = Math.round(7 + i * 4 + Math.sin(t * .34 + i * 1.7) * 3.4), y = 27 - t;
-            art.rect(x, y, 2, 1, t % 5 === 0 ? light : mid); art.set(x + 2, y, dark);
+          for (let i = 0; i < 5; i++) {
+            const curl = d => { const p = []; for (let v = 0; v < 22; v += 1.5) p.push([8 + i * 4 + Math.sin(v * .34 + i * 1.7) * 3.4 + d, 27 - v + d * .3]); return p; };
+            art.line(curl(.5), 2.3, dark).line(curl(0), 1.9, mid).line(curl(-.4), .6, light);
           }
           break;
         default:                                     // nugget
           ball(12, 17, 8); ball(20, 14, 6); ball(17, 21, 6); ball(8, 12, 4);
-          for (let i = 0; i < 9; i++) art.set(6 + Math.floor(R() * 16), 8 + Math.floor(R() * 15), i % 2 ? light : dark);
+          for (let i = 0; i < 9; i++) art.dot(7 + R() * 15, 9 + R() * 14, .4 + R() * .5, i % 2 ? light : dark, .35 + R() * .3, R() * 3);
       }
-      return art.outline(deep).canvas(size);
+      return art.outline(deep, .85).canvas();
     });
   }
 
@@ -226,14 +239,17 @@
     if (seen <= 0) return;
     ctx.globalAlpha = seen;
     ctx.drawImage(scenery.cached("crack" + m.id + size, () => {
-      const n = scenery.grain(size), art = new scenery.Pixels(n, n);
-      let a = .4, cx = n / 2, cy = n / 2;
+      const n = scenery.UNITS, art = new scenery.Art(size), arms = [];
       for (let arm = 0; arm < 4; arm++) {
-        cx = n / 2; cy = n / 2; a = .5 + arm * 1.62;
-        for (let i = 0; i < n * .34; i++) { cx += Math.cos(a); cy += Math.sin(a); a += Math.sin(i * 2.3 + arm) * .5; art.set(Math.round(cx), Math.round(cy), i < 3 ? m.c[2] : m.c[1]); }
+        const points = [[n / 2, n / 2]];
+        let a = .5 + arm * 1.62, cx = n / 2, cy = n / 2;
+        for (let i = 0; i < n * .34; i++) { cx += Math.cos(a); cy += Math.sin(a); a += Math.sin(i * 2.3 + arm) * .5; points.push([cx, cy]); }
+        arms.push(points);
       }
-      art.rect(Math.round(n / 2) - 1, Math.round(n / 2) - 1, 3, 3, m.c[2]);
-      return art.canvas(size);
+      arms.forEach(p => art.line(p, 1.1, m.c[0]));
+      arms.forEach(p => art.line(p, .65, m.c[1]).line(p.slice(0, 4), .8, m.c[2]));
+      art.shape([[n / 2, n / 2 - 2], [n / 2 + 1.5, n / 2], [n / 2, n / 2 + 2], [n / 2 - 1.5, n / 2]], m.c[2]);
+      return art.canvas();
     }), px, py);
     ctx.globalAlpha = 1;
     if (s.reducedFx) return;
@@ -284,8 +300,8 @@
       b.className = "shelf" + (found[m.id] ? " found" : "") + (chosen === m.id ? " chosen" : "");
       b.setAttribute("aria-label", found[m.id] ? m.name : "Not found yet");
       const pic = document.createElement("canvas");
-      pic.width = pic.height = 60;
-      pic.getContext("2d").drawImage(picture(m, 60), 0, 0);
+      pic.width = pic.height = 120;
+      pic.getContext("2d").drawImage(picture(m, 120), 0, 0);
       const label = document.createElement("span");
       label.textContent = found[m.id] ? m.name : "?";
       b.append(pic, label);

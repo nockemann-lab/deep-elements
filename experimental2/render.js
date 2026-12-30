@@ -627,16 +627,15 @@
     var beat = s.reducedFx ? 0.8 : 0.72 + 0.28 * Math.sin(animFrame * 0.05 + x * 1.9 + y);
     ctx.fillStyle = "rgba(220,70,10," + 0.16 * beat + ")"; ctx.fillRect(px, py, TILE, TILE);
     ctx.drawImage(Game.scenery.cached("vein" + ((x * 7 + y * 3) % 4) + TILE, function() {
-      var n = Game.scenery.grain(TILE), art = new Game.scenery.Pixels(n, n), R = gfx.terrainRng(810 + (x * 7 + y * 3) % 4);
+      var n = Game.scenery.UNITS, art = new Game.scenery.Art(TILE), R = gfx.terrainRng(810 + (x * 7 + y * 3) % 4), seams = [];
       for (var i = 0; i < 3; i++) {
-        var vx = n * (0.15 + 0.3 * i + R() * 0.12), vy = n * 0.08;
-        while (vy < n * 0.92) {
-          art.set(Math.round(vx) - 1, Math.round(vy), "#a52c06"); art.set(Math.round(vx) + 1, Math.round(vy), "#a52c06");
-          art.set(Math.round(vx), Math.round(vy), R() < 0.4 ? "#ffd05a" : "#ff7a1c");
-          vy += 1; vx += (R() - 0.5) * 2.2;
-        }
+        var vx = n * (0.15 + 0.3 * i + R() * 0.12), seam = [];
+        for (var vy = n * 0.08; vy < n * 0.92; vy += 1.6) { seam.push([vx, vy]); vx += (R() - 0.5) * 3; }
+        seams.push(seam);
       }
-      return art.canvas(TILE);
+      seams.forEach(function(p) { art.line(p, 2.5, "#a52c06"); });
+      seams.forEach(function(p) { art.line(p, 1.3, "#ff7a1c").line(p, 0.5, "#ffd98a"); });
+      return art.canvas();
     }), px, py);
   }
 
@@ -1708,12 +1707,11 @@
           var mf = playerSprites.idle.south[0];
           if (mf && mf.ready) {
             // the figure occupies the middle of its 112px frame: enlarge so it fills the icon
-            var k = size / 60, was = c2.imageSmoothingEnabled;
-            c2.imageSmoothingEnabled = false;
+            var k = size / 60;
+            c2.imageSmoothingQuality = "high";
             c2.fillStyle = "rgba(0,0,0,0.35)";
             c2.beginPath(); c2.ellipse(size / 2, size * 0.93, size * 0.26, size * 0.05, 0, 0, Math.PI * 2); c2.fill();
             c2.drawImage(mf.image, size / 2 - 55 * k, size / 2 - 55.5 * k, 112 * k, 112 * k);
-            c2.imageSmoothingEnabled = was;
             canvas.setAttribute("data-drawn", "1");
           }
           break;

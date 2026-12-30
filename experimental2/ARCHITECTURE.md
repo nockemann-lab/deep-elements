@@ -21,7 +21,7 @@ loaded after `input.js`, just before `game.js`. Nothing calls them until a level
 | State | `state.js` | `Game.state`: the single mutable record of a run (grid, miner, creatures, score…) |
 | Simulation | `camera.js`, `enemies.js`, `physics.js`, `machines.js`, `level-gen.js` | Viewport sizing; creature AI; gravity, blasts and fluids; carts, lifts and borers; building a level into the state |
 | Interface | `menu.js`, `ui.js`, `mission-map.js`, `shared-level.js` | HUD, overlays, notebook, document viewer; the world map; pasted level codes |
-| Looks of the mines | `scenery.js`, `atmosphere.js` | The eight biomes, ground, gems and boulders drawn as pixel pictures and cached; then plants, props, dust and the light map. They only draw. Loaded after `render-core.js`, by the level editor too |
+| Looks of the mines | `scenery.js`, `atmosphere.js` | The eight biomes, ground, gems and boulders, painted at the resolution of the screen (`Game.scenery.Art`, a sheet of 21 × 21 units) and cached; then plants, props, dust and the light map. They only draw. Loaded after `render-core.js`, by the level editor too |
 | Rewards | `rewards.js`, `treasure.js` | Ore, chain, Gold Rush, close calls and their display; crystal pockets and the mineral cabinet. Pockets are notes beside the grid (`Game.state.pockets`), never tiles, so no rule about earth changes. All of it is in the checkpoint |
 | Drawing | `render-core.js`, `action.js`, `render-tiles.js`, `render-creatures.js`, `render-player.js`, `render.js` | See below |
 | Control | `input.js`, `game.js` | Keyboard and touch; movement rules, collecting, level flow, win and death |
@@ -103,7 +103,8 @@ The sprites the painters call are in the other `render-*.js` files.
 They share one object, `Game.gfx` (defined in `render-core.js`). `render.js` calls
 `gfx.begin(context, tileSize, frame)` at the start of each frame; every render file
 registers a `gfx.bind()` callback that copies those into local `ctx` / `TILE` variables,
-which is why sprite code can use them directly. Sizes are written for a 32-pixel tile
+which is why sprite code can use them directly. The canvas has the screen's own pixel density (up to 2×, see `camera.js`), so `TILE` is
+usually larger than the tile looks. Sizes are written for a 32-pixel tile
 and scaled with `S(n)`. Functions one file offers to the others are listed at the bottom
 of that file as `gfx.name = name`.
 

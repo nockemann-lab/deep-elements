@@ -105,10 +105,10 @@
       var tileFromW = Math.floor(availW / viewCols);
       var tileFromH = Math.floor(availH / viewRows);
       var cssTile = Math.max(Math.min(tileFromW, tileFromH, cap), 12);
-      // Phones draw at the screen's own pixel density (up to 2×), so the
-      // sprites are sharp instead of a blurred enlargement. Everything is
-      // drawn in units of s.tile, so only the canvas's displayed size changes.
-      var dpr = L.mobile ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
+      // The mine is drawn at the screen's own pixel density (up to 2×), so it is
+      // sharp instead of a coarse enlargement. Everything is drawn in units of
+      // s.tile, so only the canvas's displayed size changes.
+      var dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
       s.tile = Math.round(cssTile * dpr);
       body.style.setProperty("--board-width", (viewCols * cssTile + 4) + "px");
       s.canvas.width = viewCols * s.tile;

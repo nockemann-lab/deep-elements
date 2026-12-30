@@ -129,11 +129,11 @@
       var url = Game.ui._toolIcons[i];
       if (!url && Game.render && Game.render.icon) {
         try {
-          var cv = document.createElement("canvas"); cv.width = cv.height = 96;
+          var cv = document.createElement("canvas"); cv.width = cv.height = 192;
           if (!Game.render.icon(cv, "tool" + i)) {
             // the sprite sits in the middle of its tile: keep the middle, so it fills the slot
-            var crop = document.createElement("canvas"); crop.width = crop.height = 60;
-            crop.getContext("2d").drawImage(cv, 18, 18, 60, 60, 0, 0, 60, 60);
+            var crop = document.createElement("canvas"); crop.width = crop.height = 120;
+            crop.getContext("2d").drawImage(cv, 36, 36, 120, 120, 0, 0, 120, 120);
             url = Game.ui._toolIcons[i] = crop.toDataURL();
           }
         } catch (e) { url = null; }
@@ -599,14 +599,16 @@
     // Menu and field-guide pictures. Most are drawn by the game's own renderer;
     // the globe and the little periodic table are drawn here.
     renderGuideIcons: function() {
+      var GUIDE_ICON = 144;
       if (!Game.render || !Game.render.icon) return;
       var pending = false;
-      document.querySelectorAll("canvas[data-icon]").forEach(function(cv) {
+      /** @type {NodeListOf<HTMLCanvasElement>} */ (document.querySelectorAll("canvas[data-icon]")).forEach(function(cv) {
         var kind = cv.getAttribute("data-icon");
         if (kind === "globe") { if (!Game.ui._drawGlobe(cv)) pending = true; }
         else if (kind === "ptable") Game.ui._drawMiniTable(cv);
         else if (kind === "notebook") Game.ui._drawNotebookIcon(cv);
         else {
+          if (cv.width < GUIDE_ICON) cv.width = cv.height = GUIDE_ICON;     // shown at half that: sharp on every screen
           Game.render.icon(cv, kind);
           if (kind === "miner" && !cv.getAttribute("data-drawn")) pending = true;
         }

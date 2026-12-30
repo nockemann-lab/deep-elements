@@ -2,9 +2,9 @@
 
 // ═══════════════════════════════════════════════════════════════════
 // scenery.js - what the ground looks like: the eight kinds of cavern, their
-// pixel-art earth, rock and masonry, the cave seen through the tunnels, the
-// boulder and the element gems. All of it is painted once per level and tile
-// size into offscreen canvases and then only copied.
+// earth, rock and masonry, the cave seen through the tunnels, the boulder and
+// the element gems. All of it is painted once per level and tile size, at the
+// full resolution of the screen, into offscreen canvases and then only copied.
 // ═══════════════════════════════════════════════════════════════════
 
 (function() {
@@ -91,50 +91,85 @@
     return "#" + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, "0")).join("");
   }
 
-  // ─── A tiny pixel canvas: polygons without soft edges ───
-  class Pixels {
-    constructor(w, h) { this.w = w; this.h = h; this.p = new Array(w * h).fill(null); }
-    set(x, y, c) { if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.p[y * this.w + x] = c; return this; }
-    get(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.p[y * this.w + x] : null; }
-    rect(x, y, w, h, c) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, c); return this; }
-    // points as fractions of the canvas, so one drawing serves every size
-    poly(points, c) {
-      const pts = points.map(p => [p[0] * this.w, p[1] * this.h]);
-      for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
-        const cx = x + .5, cy = y + .5;
-        let inside = false;
-        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-          const a = pts[i], b = pts[j];
-          if ((a[1] > cy) !== (b[1] > cy) && cx < (b[0] - a[0]) * (cy - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
-        }
-        if (inside) this.set(x, y, c);
+  // a ramp of hex colours as a function of 0..1, blending between the steps
+  function blend(colors) {
+    const c = colors.map(rgb), last = c.length - 1;
+    return t => {
+      const f = Math.max(0, Math.min(last, t * last)), i = Math.min(last - 1, Math.floor(f)), k = f - i;
+      return [c[i][0] + (c[i + 1][0] - c[i][0]) * k, c[i][1] + (c[i + 1][1] - c[i][1]) * k, c[i][2] + (c[i + 1][2] - c[i][2]) * k];
+    };
+  }
+  const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const step = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); };
+
+  // ─── A picture made of smooth shapes ───
+  // Every drawing is laid out on a sheet UNITS wide and high, whatever its size
+  // in pixels, so one drawing serves every screen and is sharp on all of them.
+  const UNITS = 21;
+  class Art {
+    constructor(size, units = UNITS) {
+      this.size = size; this.units = units;
+      this.c = document.createElement("canvas");
+      this.c.width = this.c.height = size;
+      this.g = this.c.getContext("2d");
+      this.g.scale(size / units, size / units);
+      this.g.lineCap = this.g.lineJoin = "round";
+    }
+    rect(x, y, w, h, c) { this.g.fillStyle = c; this.g.fillRect(x, y, w, h); return this; }
+    // a round spot, or an oval one with its own height ry, turned by `turn`
+    dot(x, y, r, c, ry, turn) {
+      this.g.fillStyle = c;
+      this.g.beginPath(); this.g.ellipse(x, y, r, ry || r, turn || 0, 0, Math.PI * 2); this.g.fill();
+      return this;
+    }
+    shape(points, c) {
+      const g = this.g;
+      g.beginPath(); points.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath();
+      g.fillStyle = c; g.fill();
+      g.strokeStyle = c; g.lineWidth = this.units * .012; g.stroke();       // no hairline between two facets
+      return this;
+    }
+    // the same with points as fractions of the sheet
+    poly(points, c) { return this.shape(points.map(p => [p[0] * this.units, p[1] * this.units]), c); }
+    // a curve that bends smoothly past the points
+    line(points, width, c) {
+      const g = this.g, n = points.length;
+      g.beginPath(); g.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < n - 1; i++) g.quadraticCurveTo(points[i][0], points[i][1], (points[i][0] + points[i + 1][0]) / 2, (points[i][1] + points[i + 1][1]) / 2);
+      g.lineTo(points[n - 1][0], points[n - 1][1]);
+      g.strokeStyle = c; g.lineWidth = width; g.stroke();
+      return this;
+    }
+    // pixel by pixel: paint(u, v) with u, v in 0..1 gives [r, g, b, opacity] or nothing
+    shade(paint) {
+      const n = this.size, layer = document.createElement("canvas");
+      layer.width = layer.height = n;
+      const g = layer.getContext("2d"), image = g.createImageData(n, n);
+      for (let y = 0, at = 0; y < n; y++) for (let x = 0; x < n; x++, at += 4) {
+        const c = paint((x + .5) / n, (y + .5) / n);
+        if (c) { image.data[at] = c[0]; image.data[at + 1] = c[1]; image.data[at + 2] = c[2]; image.data[at + 3] = c[3] * 255; }
       }
+      g.putImageData(image, 0, 0);
+      this.g.drawImage(layer, 0, 0, this.units, this.units);
       return this;
     }
-    outline(c) {
-      const edge = [];
-      for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++)
-        if (!this.get(x, y) && (this.get(x - 1, y) || this.get(x + 1, y) || this.get(x, y - 1) || this.get(x, y + 1))) edge.push([x, y]);
-      edge.forEach(p => this.set(p[0], p[1], c));
+    outline(c, width = .75) {
+      const n = this.size, shadow = document.createElement("canvas"), out = document.createElement("canvas");
+      shadow.width = shadow.height = out.width = out.height = n;
+      const s1 = shadow.getContext("2d"), o = out.getContext("2d"), r = Math.max(.8, width * n / this.units);
+      s1.drawImage(this.c, 0, 0);
+      s1.globalCompositeOperation = "source-in"; s1.fillStyle = c; s1.fillRect(0, 0, n, n);
+      for (let i = 0; i < 16; i++) o.drawImage(shadow, Math.cos(i * Math.PI / 8) * r, Math.sin(i * Math.PI / 8) * r);
+      o.drawImage(this.c, 0, 0);
+      this.c = out;
       return this;
     }
-    canvas(width, height) {
-      const small = document.createElement("canvas");
-      small.width = this.w; small.height = this.h;
-      const g = small.getContext("2d");
-      this.p.forEach((c, i) => { if (c) { g.fillStyle = c; g.fillRect(i % this.w, Math.floor(i / this.w), 1, 1); } });
-      if (!width) return small;
-      const big = document.createElement("canvas");
-      big.width = width; big.height = height || width;
-      const b = big.getContext("2d");
-      b.imageSmoothingEnabled = false;
-      b.drawImage(small, 0, 0, big.width, big.height);
-      return big;
-    }
+    canvas() { return this.c; }
   }
 
-  // Pixels per tile for everything painted here: about two screen pixels each
-  function grain(tile) { return Math.max(12, Math.round(tile / Math.max(1, Math.round(tile / 21)))); }
+  // Samples per tile for the ground: as fine as the screen, within reason
+  function grain(tile) { return Math.max(12, Math.min(GROUND_MAX, tile)); }
+  const GROUND_MAX = 64;
 
   // ─── Finished pictures, kept by name ───
   const cache = new Map();
@@ -150,7 +185,6 @@
 
   // ─── Ground: one seamless picture eight tiles across ───
   const SPAN = 8;
-  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
   // smooth noise that repeats every `period` lattice cells
   function noiseField(seed, period) {
@@ -169,61 +203,71 @@
 
   function groundValues(kind, n, seed) {
     const out = new Float32Array(n * n);
-    const R = gfx.terrainRng(seed);
+    const R = gfx.terrainRng(seed), k = n / (SPAN * UNITS);           // k: samples to a unit
     if (kind === "earth") {
-      const broad = noiseField(seed + 1, 7), mid = noiseField(seed + 2, 22), fine = noiseField(seed + 3, 64);
-      const h = (x, y) => {
-        const u = x / n, v = y / n, bend = broad(u, v);
+      const broad = noiseField(seed + 1, 7), mid = noiseField(seed + 2, 22), fine = noiseField(seed + 3, 64), grit = noiseField(seed + 6, 190);
+      const height = new Float32Array(n * n), swell = new Float32Array(n * n);
+      for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
+        const u = x / n, v = y / n, bend = swell[i] = broad(u, v);
         // layers of sediment, gently folded
         const layer = Math.sin((v * SPAN * 1.5 + bend * 1.6) * Math.PI * 2);
-        return mid(u, v) * .9 + fine(u, v) * .42 + layer * .16;
-      };
-      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
-        out[y * n + x] = .43 + (h(x, y) - h(x - 1, y - 1)) * .85 + (broad(x / n, y / n) - .5) * .34;
-      // stones, lit from the upper left
+        height[i] = mid(u, v) * .9 + fine(u, v) * .42 + grit(u, v) * .12 + layer * .16;
+      }
+      // light from the upper left: how much higher is this spot than the one before it?
+      const back = Math.max(1, Math.round(k));
+      for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
+        const before = height[((y - back + n) % n) * n + (x - back + n) % n];
+        out[i] = .43 + (height[i] - before) * k / back * .85 + (swell[i] - .5) * .34 + (R() - .5) * .035;
+      }
+      const S1 = gfx.terrainRng(seed + 9);
       for (let i = 0; i < 74; i++) {
-        const cx = R() * n, cy = R() * n, r = 1.1 + R() * R() * 3.2;
-        for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) {
-          const d = Math.hypot(x, y * 1.35) / r;
+        const cx = S1() * n, cy = S1() * n, r = (1.1 + S1() * S1() * 3.2) * k, a0 = S1() * 6, far = Math.ceil(r * 1.8) + 1;
+        for (let y = -far; y <= far; y++) for (let x = -far; x <= far; x++) {
+          const a = Math.atan2(y, x), d = Math.hypot(x, y * 1.3) / r / (1 + .1 * Math.sin(a * 3 + a0) + .06 * Math.sin(a * 5 - a0));
+          if (d > 1.7) continue;
           const at = ((Math.floor(cy) + y + n) % n) * n + (Math.floor(cx) + x + n) % n;
-          if (d <= 1) out[at] = .62 - (x + y) / r * .16;
-          else if (d < 1.55 && x + y > 0) out[at] = .1;
+          const dark = (1 - step(1, 1.6, d)) * step(-.2, .7, (x + y) / r / 1.4);
+          out[at] += (.1 - out[at]) * dark * .9;
+          const body = clamp((1 - d) * r + .5);
+          out[at] += (.61 - (x + y) / r * .17 - d * d * .06 + (out[at] - .43) * .2 - out[at]) * body;
         }
       }
     } else if (kind === "rock") {
       // broad chipped faces, each tilted its own way, with dark joints between
       const cells = 12, seeds = [];
       for (let i = 0; i < cells * cells; i++) seeds.push([R(), R(), R() * Math.PI * 2, R()]);
-      const rough = noiseField(seed + 4, 40);
+      const rough = noiseField(seed + 4, 40), fine = noiseField(seed + 7, 150), soft = .02;
       for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
         const gx = x / n * cells, gy = y / n * cells, cx = Math.floor(gx), cy = Math.floor(gy);
         let d1 = 9, d2 = 9, best = seeds[0], bx = 0, by = 0;
         for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
           const q = seeds[((cy + j + cells) % cells) * cells + (cx + i + cells) % cells];
           const dx = cx + i + .12 + q[0] * .76 - gx, dy = cy + j + .12 + q[1] * .76 - gy;
-          const d = Math.hypot(dx, dy);
+          const d = Math.sqrt(dx * dx + dy * dy);
           if (d < d1) { d2 = d1; d1 = d; best = q; bx = -dx; by = -dy; } else if (d < d2) d2 = d;
         }
-        let v = .56 + (best[3] - .5) * .26 - (bx * Math.cos(best[2] * .3) + by) * .34 + (rough(x / n, y / n) - .5) * .22;
-        const edge = d2 - d1;
-        if (edge < .075) v = .07;
-        else if (edge < .16) v += by < 0 ? .22 : -.14;
-        out[y * n + x] = v;
+        const u = x / n, v0 = y / n, edge = d2 - d1;
+        let v = .56 + (best[3] - .5) * .26 - (bx * Math.cos(best[2] * .3) + by) * .34 + (rough(u, v0) - .5) * .22 + (fine(u, v0) - .5) * .13 + (R() - .5) * .025;
+        v += (.04 - .36 * step(-.12, .12, by) + .18) * (1 - step(.1, .19, edge));
+        out[y * n + x] = v + (.07 - v) * (1 - step(.06 - soft, .06 + soft, edge));
       }
     } else {
       // masonry: two staggered courses to a tile
-      const rough = noiseField(seed + 5, 48), courses = SPAN * 2;
+      const rough = noiseField(seed + 5, 48), fine = noiseField(seed + 8, 170), courses = SPAN * 2;
       const tone = [];
       for (let i = 0; i < courses * SPAN; i++) tone.push(R());
-      const cw = n / SPAN, ch = n / courses;
+      const cw = UNITS, ch = UNITS / 2, wide = SPAN * UNITS;
       for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-        const row = Math.floor(y / ch), off = row % 2 ? cw / 2 : 0;
-        const col = Math.floor(((x + off) % n) / cw), ix = (x + off) % cw, iy = y - row * ch;
-        let v = .42 + (tone[row * SPAN + col] - .5) * .24 + (rough(x / n, y / n) - .5) * .34;
-        if (ix < 1 || iy < 1) v = .02;
-        else if (iy < 2) v += .24;
-        else if (iy > ch - 1.2 || ix > cw - 1.2) v -= .18;
-        out[y * n + x] = v;
+        const X = (x + .5) / k, Y = (y + .5) / k, u = x / n, w = y / n, wear = rough(u, w);
+        const row = Math.floor(Y / ch), off = row % 2 ? cw / 2 : 0;
+        const col = Math.floor(((X + off) % wide) / cw), ix = (X + off) % cw, iy = Y - row * ch;
+        // how far inside the stone, its corners rounded and its edges worn
+        const qx = Math.max(0, Math.abs(ix - cw / 2) - cw / 2 + 2), qy = Math.max(0, Math.abs(iy - ch / 2) - ch / 2 + 2);
+        const inside = 1.5 - Math.hypot(qx, qy) + (wear - .5) * .7;
+        let v = .42 + (tone[row * SPAN + col] - .5) * .24 + (wear - .5) * .3 + (fine(u, w) - .5) * .16 + (R() - .5) * .025;
+        const rim = 1 - step(.5, 1.5, inside);
+        v += rim * (iy < ch / 2 ? .22 * step(1.6, .4, ix > cw - 2 ? 2 : 0) : -.17);
+        out[y * n + x] = v + (.02 - v) * (1 - step(-.1, .5, inside));
       }
     }
     return out;
@@ -233,26 +277,22 @@
   // neighbouring copies overlap and no seam shows between tiles.
   function groundCanvas(kind, tile) {
     return cached(kind + current + tile, () => {
-      const n = SPAN * grain(tile), six = biome()[kind], ramp = [];
-      for (let i = 0; i < 11; i++) ramp.push(rgb(i % 2 ? mix(six[(i - 1) / 2], six[(i + 1) / 2], .5) : six[i / 2]));
+      const n = SPAN * grain(tile), tone = blend(biome()[kind]);
       const values = cached("values" + kind + n, () => groundValues(kind, n, kind === "earth" ? 101 : kind === "rock" ? 404 : 303));
-      const small = document.createElement("canvas");
-      small.width = small.height = n;
-      const g = small.getContext("2d"), image = g.createImageData(n, n);
-      for (let i = 0; i < n * n; i++) {
-        const x = i % n, y = Math.floor(i / n);
-        const dither = (BAYER[(y % 4) * 4 + x % 4] / 16 - .47) * .4;
-        const c = ramp[Math.max(0, Math.min(10, Math.round(values[i] * 12 - 1 + dither)))];
-        image.data[i * 4] = c[0]; image.data[i * 4 + 1] = c[1]; image.data[i * 4 + 2] = c[2]; image.data[i * 4 + 3] = 255;
+      // one sample more on every side, so that enlarging it blends across the join
+      const m = n + 2, small = document.createElement("canvas");
+      small.width = small.height = m;
+      const g = small.getContext("2d"), image = g.createImageData(m, m);
+      for (let y = 0, at = 0; y < m; y++) for (let x = 0; x < m; x++, at += 4) {
+        const c = tone(values[((y - 1 + n) % n) * n + (x - 1 + n) % n] * 1.2 - .1);
+        image.data[at] = c[0]; image.data[at + 1] = c[1]; image.data[at + 2] = c[2]; image.data[at + 3] = 255;
       }
       g.putImageData(image, 0, 0);
-      const big = document.createElement("canvas"), size = SPAN * tile;
+      const big = document.createElement("canvas"), size = SPAN * tile, e = tile / grain(tile);
       big.width = big.height = size + 1;
       const b = big.getContext("2d");
-      b.imageSmoothingEnabled = false;
-      b.drawImage(small, 0, 0, size, size);
-      b.drawImage(big, 0, 0, 1, size, size, 0, 1, size);
-      b.drawImage(big, 0, 0, size + 1, 1, 0, size, size + 1, 1);
+      b.imageSmoothingQuality = "high";
+      b.drawImage(small, -e, -e, m * e, m * e);
       return big;
     });
   }
@@ -267,18 +307,21 @@
   function ore(px, py) {
     const tile = gfx.tile, pick = Math.floor(gfx.cellRand(gfx.cellX, gfx.cellY, 71) * 6);
     gfx.ctx.drawImage(cached("ore" + pick + tile, () => {
-      const n = grain(tile), art = new Pixels(n, n), R = gfx.terrainRng(900 + pick * 37);
+      const n = UNITS, art = new Art(tile), R = gfx.terrainRng(900 + pick * 37);
       for (let i = 0; i < 7; i++) {
         // along a slanting vein, so neighbouring tiles read as one seam
-        const t = (i + .3 + R() * .5) / 7;
-        const x = Math.round(t * (n - 4)) + 1, y = Math.round(n * (.72 - t * .42) + (R() - .5) * n * .5);
-        const w = 2 + Math.floor(R() * 2.4), h = 2 + Math.floor(R() * 1.6);
-        art.rect(x, y, w, h, "#e9a62c");
-        art.rect(x, y, w, 1, "#ffdf70");
-        art.set(x, y, "#fff6c4");
-        art.rect(x + w - 1, y + h - 1, 1, 1, "#9c5a14");
+        const t = (i + .3 + R() * .5) / 7, side = (i % 2 ? 1 : -1) * (.5 + R() * 3.2);
+        const x = 2 + t * (n - 4) + side * .45, y = n * (.72 - t * .42) + side, r = [1.9, 1.05, 1.45, .8, 1.7, 1.1, 1.3][(i + pick) % 7] * (.85 + R() * .3);
+        // an angular lump: lit top, broad front, dark foot
+        const lean = (R() - .5) * .5, p = [[-1.1, .1], [-.55, -.8], [.45, -.95], [1.15, -.2], [.8, .75], [-.5, .85]]
+          .map(q => [x + (q[0] + q[1] * lean) * r * (.9 + R() * .25), y + q[1] * r * (.8 + R() * .25)]);
+        const mid = [x - r * .1, y - r * .15], right = [x + r * .55, y - r * .1];
+        art.shape(p, "#e2992a");
+        art.shape([p[0], p[1], mid], "#ffcf55").shape([p[1], p[2], right, mid], "#ffe48a");
+        art.shape([p[2], p[3], right], "#eeb03a").shape([p[3], p[4], p[5], mid, right], "#c47a1c").shape([p[5], p[0], mid], "#dd9428");
+        art.line([p[1], mid], .22, "#fff6c4").dot(p[1][0] + r * .35, p[1][1] + r * .22, r * .2, "#fffbe6", r * .13);
       }
-      return art.outline("#2b150a").canvas(tile);
+      return art.outline("#2b150a", .55).canvas();
     }), px, py);
   }
 
@@ -289,39 +332,40 @@
 
   function backdrop() {
     if (!painting.complete || !painting.naturalWidth) return null;
-    return cached("cave" + current, () => {
+    const high = CAVE_TILES * gfx.tile, name = "cave" + current + high;
+    return cache.get(name) || cached(name, () => {
+      cache.forEach((v, k) => { if (k.startsWith("cave")) cache.delete(k); });      // it is large: keep only one
       // the middle of the picture: waterfalls, bridges and huts, without the miner
       const b = biome(), sx = Math.round(painting.naturalWidth * .255), w = Math.round(painting.naturalWidth * .335), h = painting.naturalHeight;
-      const c = document.createElement("canvas");
-      c.width = w * 2; c.height = h;
+      const wide = Math.round(w * high / h), c = document.createElement("canvas");
+      c.width = wide * 2; c.height = high;
       const g = c.getContext("2d");
-      g.drawImage(painting, sx, 0, w, h, 0, 0, w, h);
-      g.save(); g.translate(w * 2, 0); g.scale(-1, 1); g.drawImage(painting, sx, 0, w, h, 0, 0, w, h); g.restore();
+      g.imageSmoothingQuality = "high";
+      g.drawImage(painting, sx, 0, w, h, 0, 0, wide, high);
+      g.save(); g.translate(wide * 2, 0); g.scale(-1, 1); g.drawImage(painting, sx, 0, w, h, 0, 0, wide, high); g.restore();
       g.globalCompositeOperation = "color";
-      g.globalAlpha = b.tintA; g.fillStyle = b.tint; g.fillRect(0, 0, c.width, h);
+      g.globalAlpha = b.tintA; g.fillStyle = b.tint; g.fillRect(0, 0, c.width, high);
       g.globalAlpha = 1;
       g.globalCompositeOperation = "multiply";
-      g.fillStyle = b.shade; g.fillRect(0, 0, c.width, h);
+      g.fillStyle = b.shade; g.fillRect(0, 0, c.width, high);
       return c;
     });
   }
 
-  // one cell of the cave. The picture spans 24 tiles from top to bottom.
+  // one cell of the cave, copied pixel for pixel
+  const CAVE_TILES = 24;                                       // the height of the picture
   function cave(px, py) {
     const pic = backdrop();
     if (!pic) return false;
-    const tile = gfx.tile, scale = pic.height / (24 * tile), side = Math.ceil(tile * scale);
-    let sx = Math.floor((px + gfx.bgX) * scale) % pic.width, sy = Math.floor((py + gfx.bgY) * scale) % pic.height;
+    const ctx = gfx.ctx, tile = gfx.tile;
+    let sx = Math.floor(px + gfx.bgX) % pic.width, sy = Math.floor(py + gfx.bgY) % pic.height;
     if (sx < 0) sx += pic.width;
     if (sy < 0) sy += pic.height;
-    const w = Math.min(side, pic.width - sx), h = Math.min(side, pic.height - sy);
-    const ctx = gfx.ctx, dw = tile * w / side, dh = tile * h / side, was = ctx.imageSmoothingEnabled;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(pic, sx, sy, w, h, px, py, dw, dh);
-    if (w < side) ctx.drawImage(pic, 0, sy, side - w, h, px + dw, py, tile - dw, dh);
-    if (h < side) ctx.drawImage(pic, sx, 0, w, side - h, px, py + dh, dw, tile - dh);
-    if (w < side && h < side) ctx.drawImage(pic, 0, 0, side - w, side - h, px + dw, py + dh, tile - dw, tile - dh);
-    ctx.imageSmoothingEnabled = was;
+    const w = Math.min(tile, pic.width - sx), h = Math.min(tile, pic.height - sy);
+    ctx.drawImage(pic, sx, sy, w, h, px, py, w, h);
+    if (w < tile) ctx.drawImage(pic, 0, sy, tile - w, h, px + w, py, tile - w, h);
+    if (h < tile) ctx.drawImage(pic, sx, 0, w, tile - h, px, py + h, w, tile - h);
+    if (w < tile && h < tile) ctx.drawImage(pic, 0, 0, tile - w, tile - h, px + w, py + h, tile - w, tile - h);
     return true;
   }
 
@@ -329,20 +373,22 @@
   const STONE = ["#24222e", "#3f3c4a", "#5f5b69", "#85808d", "#aea9b2", "#ded9dc"];
   function boulder(tile) {
     return cached("boulder" + tile, () => {
-      const n = grain(tile), art = new Pixels(n, n), bumps = noiseField(77, 6), half = n / 2;
-      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-        const dx = (x + .5 - half) / half, dy = (y + .5 - half) / half, a = Math.atan2(dy, dx);
-        const edge = .86 + .035 * Math.sin(a * 5 + .8) + .03 * Math.sin(a * 3 - 1), d = Math.hypot(dx, dy) / edge;
-        if (d > 1) continue;
-        const v = .56 - (dx * .34 + dy * .5) - d * d * .2 + (bumps(x / n, y / n) - .5) * .5;
-        const dither = (BAYER[(y % 4) * 4 + x % 4] / 16 - .47) * .5;
-        art.set(x, y, STONE[Math.max(1, Math.min(5, Math.floor(v * 6 + dither)))]);
-      }
-      [[.36, .3], [.42, .38], [.44, .46], [.52, .52], [.54, .6], [.66, .34], [.7, .42]].forEach(p => {
-        const x = Math.floor(p[0] * n), y = Math.floor(p[1] * n);
-        art.set(x, y, STONE[0]); art.set(x + 1, y + 1, STONE[4]);
+      const art = new Art(tile), bumps = noiseField(77, 6), fine = noiseField(78, 17), tone = blend(STONE), n = UNITS;
+      art.shade((u, v) => {
+        const dx = u * 2 - 1, dy = v * 2 - 1, a = Math.atan2(dy, dx);
+        const edge = .88 + .02 * Math.sin(a * 5 + .8) + .016 * Math.sin(a * 3 - 1) + .008 * Math.sin(a * 11), d = Math.hypot(dx, dy) / edge;
+        const cover = clamp((1 - d) * edge * tile / 2 + .5);
+        if (!cover) return null;
+        const light = .64 - (dx * .36 + dy * .48) - d * d * .2 + (bumps(u, v) - .5) * .36 + (fine(u, v) - .5) * .2;
+        return tone(Math.max(.12, light)).concat(cover);
       });
-      return art.outline("#14121b").canvas(tile);
+      // pits and a crack, each with a lit lower lip
+      [[.36, .3, .5], [.42, .4, .42], [.66, .34, .62], [.7, .46, .4], [.56, .66, .55], [.32, .58, .4]].forEach(p => {
+        art.dot(p[0] * n + .22, p[1] * n + .25, p[2], STONE[4], p[2] * .8).dot(p[0] * n, p[1] * n, p[2], STONE[0], p[2] * .8);
+      });
+      const crack = [[.44, .44], [.5, .5], [.52, .58], [.6, .63], [.63, .73]].map(p => [p[0] * n, p[1] * n]);
+      art.line(crack.map(p => [p[0] + .3, p[1] + .3]), .4, STONE[4]).line(crack, .5, STONE[0]);
+      return art.outline("#14121b").canvas();
     });
   }
 
@@ -360,30 +406,32 @@
 
   function gem(symbol, color, tile) {
     return cached("gem" + symbol + color + tile, () => {
-      const n = grain(tile), art = new Pixels(n, n), kind = gemShape(symbol);
+      const art = new Art(tile), kind = gemShape(symbol), n = UNITS;
       const full = color.length === 4 ? "#" + color[1] + color[1] + color[2] + color[2] + color[3] + color[3] : color;
       const c = rgb(full), grey = Math.max(...c) - Math.min(...c) < 34;
       const base = grey ? mix(full, "#7fa4d8", .22) : full;      // silvery metals pick up the cave's blue
       const lit = t => t > 0 ? mix(base, "#ffffff", t) : mix(base, "#120a30", -t);
       if (kind === "gas" || kind === "liquid") {
-        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-          const u = (x + .5) / n * 2 - 1, v = (y + .5) / n * 2 - 1;
-          let d;
+        const tone = blend([lit(-.62), lit(-.4), lit(-.2), base, lit(.24), lit(.48), lit(.72)]);
+        art.shade((x, y) => {
+          const u = x * 2 - 1, v = y * 2 - 1;
+          let d, reach = .84;
           if (kind === "gas") d = Math.hypot(u, v) / .84;
           else {
             const w = v < .12 ? Math.max(0, (v + .95) / 1.07) ** 1.35 * .68 : Math.sqrt(Math.max(0, 1 - ((v - .2) / .7) ** 2)) * .7;
-            d = v < -.94 || w <= 0 ? 2 : Math.abs(u) / w;
+            d = v < -.94 || w <= 0 ? 2 : Math.abs(u) / w; reach = Math.max(.1, w);
             if (d <= 1) d = Math.max(d, Math.hypot(u, v - .2) / .98 * .9);
           }
-          if (d > 1) continue;
+          const cover = clamp((1 - d) * reach * tile / 2 + .5);
+          if (!cover) return null;
           let t = -.12 - (u * .3 + v * .42);
           if (kind === "gas") {
-            const swirl = Math.sin(Math.atan2(v, u) * 2 + d * 6);
-            t = d > .8 ? .42 - (u + v) * .2 : -.28 + swirl * .2;
-          } else if (d > .82) t -= .2;
-          art.set(x, y, lit(Math.max(-.62, Math.min(.72, Math.round(t * 6) / 6))));
-        }
-        art.rect(Math.round(n * .3), Math.round(n * .26), 2, 2, "#ffffff").set(Math.round(n * .3) + 2, Math.round(n * .26), "#ffffff");
+            const glass = .42 - (u + v) * .2, inside = -.28 + Math.sin(Math.atan2(v, u) * 2 + d * 6) * .2;
+            t = inside + (glass - inside) * step(.74, .84, d);
+          } else t -= .2 * step(.7, .95, d);
+          return tone((Math.max(-.62, Math.min(.72, t)) + .62) / 1.34).concat(cover);
+        });
+        art.dot(n * .35, n * .3, 1.5, "#ffffff", 1, -.7).dot(n * .27, n * .41, .5, "#ffffff", .7, .3);
       } else {
         const outer = kind === "metal"
           ? [[.5, .06], [.88, .28], [.88, .72], [.5, .95], [.12, .72], [.12, .28]]
@@ -397,13 +445,17 @@
         });
         art.poly(inner, lit(.1));
         art.poly([inner[0], inner[1], inner[5]], lit(.34));
+        // light caught along the cut edges
+        const at = p => [p[0] * n, p[1] * n];
+        inner.forEach((p, i) => art.line([at(p), at(inner[(i + 1) % 6])], .28, lit(i > 2 ? .62 : .3)));
+        art.line([at(outer[5]), at(outer[0])], .4, lit(.8));
       }
-      return art.outline("#0d0a1e").canvas(tile);
+      return art.outline("#0d0a1e").canvas();
     });
   }
 
   gfx.ground = ground; gfx.ore = ore; gfx.cave = cave; gfx.boulderPicture = boulder; gfx.gem = gem;
 
-  Game.scenery = { BIOMES, ORDER, MISSION_BIOMES, Pixels, choose: chooseBiome, biome, cached, grain, mix, rgb, noiseField, gemShape, backdrop,
+  Game.scenery = { BIOMES, ORDER, MISSION_BIOMES, Art, UNITS, choose: chooseBiome, biome, cached, mix, rgb, noiseField, gemShape, backdrop,
     get current() { return current; }, set current(name) { if (BIOMES[name]) current = name; } };
 })();

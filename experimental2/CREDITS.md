@@ -46,6 +46,8 @@ played and shared as a whole, and should not be extracted or reused separately.
 - **Miner sprite and animations**: AI-generated sprite sheets created with **OpenAI
   ChatGPT** from original prompts, then hand-modified and re-animated by the author.
   OpenAI's Terms of Use assign output rights to the user, commercial use permitted.
+  In this edition the frames are enlarged three times with smooth outlines by
+  `smooth-sprites.py`; the figure itself is unchanged.
 - **Tile art, creatures, UI**: procedurally drawn in code (canvas), original work.
 - **World mine map base image** (`world-map.jpg`): *Blue Marble: Next Generation*
   (July, topography & bathymetry) by **NASA Earth Observatory** (Reto Stöckli,

@@ -1,7 +1,7 @@
 /* Second experimental edition: the mineral cabinet and the crystal pockets. */
 .bottom-tools .count {font:9px 'Press Start 2P',monospace;color:var(--cyan);margin-left:2px}
 .bottom-tools {gap:clamp(14px,2vw,38px)}
-.mineral-icon {width:30px;height:30px;vertical-align:-9px;image-rendering:pixelated;margin-right:4px}
+.mineral-icon {width:30px;height:30px;vertical-align:-9px;margin-right:4px}
 .collection-log .mineral-icon {width:22px;height:22px;margin:0;vertical-align:middle}
 
 #cabinet {width:min(860px,95vw)}
@@ -14,7 +14,7 @@
 #cabinet-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:9px}
 .shelf {display:grid;justify-items:center;gap:4px;padding:10px 4px 8px;cursor:pointer;color:#7f95b8;font:600 13px 'DM Sans',sans-serif;
   background:linear-gradient(#0c1a33 74%,#3b2a20 74%,#2a1c17);border:1px solid #2d4468;border-radius:8px}
-.shelf canvas {width:60px;height:60px;image-rendering:pixelated;background:none;border:none;filter:brightness(0) opacity(.55)}
+.shelf canvas {width:60px;height:60px;background:none;border:none;filter:brightness(0) opacity(.55)}
 .shelf.found {color:#f2f7ff;border-color:#58769f;background:linear-gradient(#17305a 74%,#6b472c 74%,#4a2f20)}
 .shelf.found canvas {filter:drop-shadow(0 3px 5px #0008)}
 .shelf:hover {border-color:#9fd8ff}

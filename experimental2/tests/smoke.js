@@ -1280,6 +1280,20 @@
       check("every mineral of the cabinet lies in some mission", X.MINERALS.every(function(m) { return held[m.id]; }), X.MINERALS.filter(function(m) { return !held[m.id]; }).map(function(m) { return m.id; }).join(" "));
       check("the missions show all eight kinds of cavern", Object.keys(biomes).length === 8, Object.keys(biomes).join(" "));
     });
+    test("sharp screens", function() {
+      var own = Object.getOwnPropertyDescriptor(window, "devicePixelRatio"), was = window.devicePixelRatio, sizes = [];
+      mission(0);
+      [1, 2].forEach(function(d) {
+        Object.defineProperty(window, "devicePixelRatio", { value: d, configurable: true });
+        Game.camera.resize();
+        sizes.push([s.tile, s.canvas.width, s.canvas.clientWidth, Game.gfx.gem("Cu", "#d4884a", s.tile).width]);
+      });
+      if (own) Object.defineProperty(window, "devicePixelRatio", own); else window.devicePixelRatio = was;
+      Game.camera.resize();
+      var a = sizes[0], b = sizes[1];
+      check("a sharp screen gets twice the pixels in a mine of the same size", b[0] === 2 * a[0] && b[1] === 2 * a[1] && Math.abs(b[2] - a[2]) <= 4, JSON.stringify(sizes));
+      check("gems are painted at the resolution of the tile", a[3] === a[0] && b[3] === b[0], JSON.stringify(sizes));
+    });
     test("minerals name real elements", function() {
       var ids = {}, bad = X.MINERALS.filter(function(m) { var twice = ids[m.id]; ids[m.id] = 1; return twice || !m.fact || !m.formula || !m.el.every(function(e) { return ALL_ELEMENTS[e]; }); });
       check("every mineral has a formula, a fact and known elements", !bad.length, bad.map(function(m) { return m.id; }).join(" "));

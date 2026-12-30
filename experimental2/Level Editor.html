@@ -24,13 +24,13 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 .tool-btn:hover{border-color:rgba(255,255,255,0.2);background:rgba(255,255,255,0.05)}
 .tool-btn.active{border-color:var(--gold);background:rgba(232,184,75,0.12);box-shadow:0 0 8px rgba(232,184,75,0.15)}
 .tool-btn .t-icon{font-size:1.6em;line-height:1.2;margin-bottom:2px}
-.tool-btn .t-icon-cv{width:28px;height:28px;border-radius:3px;image-rendering:pixelated;image-rendering:crisp-edges;margin-bottom:2px}
+.tool-btn .t-icon-cv{width:28px;height:28px;border-radius:3px;margin-bottom:2px}
 .tool-btn .t-label{font-family:'Press Start 2P',monospace;font-size:.38em;color:#8a90a0;line-height:1.4}
 .tool-btn.active .t-label{color:var(--gold)}
 .tool-btn.span2{grid-column:span 2}
 .canvas-area{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;overflow:hidden}
 .canvas-wrap{position:relative;border:2px solid #2a2e3a;border-radius:6px;overflow:auto;cursor:crosshair;max-width:100%;max-height:75vh}
-canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+canvas{display:block}
 #editor-canvas{touch-action:none}
 .grid-coords{position:absolute;top:4px;left:4px;font-family:'Press Start 2P',monospace;font-size:.4em;color:rgba(255,255,255,0.8);background:rgba(0,0,0,0.5);padding:2px 4px;border-radius:3px;pointer-events:none;z-index:2}
 .canvas-toolbar{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;justify-content:center}
@@ -409,6 +409,7 @@ if (typeof ALL_ELEMENTS !== "undefined") {
 }
 
 var COLS=20, ROWS=15, TSIZE=32;
+var DENS = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));   // canvas pixels to a screen pixel
 var grid = [];           
 var entities = freshEntities();
 var currentTool = "earth";
@@ -430,13 +431,19 @@ var ENEMY_META = {
 var ENTITY_ARRAYS = ["elements", "hiddenElems", "powerups", "enemies", "pads"];
 
 var canvas = document.getElementById("editor-canvas"), ctx = canvas.getContext("2d");
+// Everything is drawn in units of TSIZE; only the resolution depends on the screen
+function sizeCanvas() {
+  canvas.width = COLS * TSIZE * DENS; canvas.height = ROWS * TSIZE * DENS;
+  canvas.style.width = COLS * TSIZE + "px"; canvas.style.height = ROWS * TSIZE + "px";
+  ctx.setTransform(DENS, 0, 0, DENS, 0, 0);
+}
 
 function freshEntities() {
   return {player:null, exit:null, elements:[], hiddenElems:[], powerups:[], enemies:[], pads:[], triviaPos:null, hints:[]};
 }
 
 function initGrid() {
-  canvas.width = COLS * TSIZE; canvas.height = ROWS * TSIZE; grid = [];
+  sizeCanvas(); grid = [];
   for (var y = 0; y < ROWS; y++) { grid[y] = []; for (var x = 0; x < COLS; x++) grid[y][x] = (x === 0 || x === COLS-1 || y === 0 || y === ROWS-1) ? T.WALL : T.EARTH; }
   entities = freshEntities();
   undoStack = [];
@@ -459,7 +466,7 @@ window.applyResize = function() {
   for (var i = 0; i < ENTITY_ARRAYS.length; i++) entities[ENTITY_ARRAYS[i]] = entities[ENTITY_ARRAYS[i]].filter(inBounds);
   entities.triviaPos = (entities.triviaPos && entities.triviaPos.x < newC && entities.triviaPos.y < newR) ? entities.triviaPos : null;
   entities.hints = entities.hints.filter(inBounds); selectedHint = -1;
-  COLS = newC; ROWS = newR; canvas.width = COLS * TSIZE; canvas.height = ROWS * TSIZE; render(); updateStats(); toast("Resized");
+  COLS = newC; ROWS = newR; sizeCanvas(); render(); updateStats(); toast("Resized");
 };
 
 function initScenarioSelect() {
@@ -476,7 +483,7 @@ function saveUndo() {
 function doUndo() {
   if (undoStack.length === 0) return;
   var snap = undoStack.pop();
-  if(snap.c !== COLS || snap.r !== ROWS) { COLS = snap.c; ROWS = snap.r; document.getElementById("grid-cols").value = COLS; document.getElementById("grid-rows").value = ROWS; canvas.width = COLS * TSIZE; canvas.height = ROWS * TSIZE; }
+  if(snap.c !== COLS || snap.r !== ROWS) { COLS = snap.c; ROWS = snap.r; document.getElementById("grid-cols").value = COLS; document.getElementById("grid-rows").value = ROWS; sizeCanvas(); }
   grid = snap.grid; entities = snap.entities; if (!entities.hints) entities.hints = [];
   if (selectedHint >= entities.hints.length) selectedHint = -1;
   render(); updateStats(); toast("Undo ↩");
@@ -764,13 +771,13 @@ function sprite(kind, gx, gy) {
   var ground = GROUND_SPRITE[kind] && gx !== undefined, key = ground ? kind + gx % 8 + "," + gy % 8 : kind;
   if (spriteCache[key]) return spriteCache[key];
   var cv = document.createElement("canvas");
-  cv.width = cv.height = TSIZE;
+  cv.width = cv.height = TSIZE * DENS;
   Game.render.icon(cv, kind, true, ground ? gx % 8 : undefined, ground ? gy % 8 : undefined);
   // the miner is drawn from image files, which may still be loading: try again next time
   if (kind !== "miner" || cv.getAttribute("data-drawn")) spriteCache[key] = cv;
   return cv;
 }
-function blit(kind, px, py, gx, gy) { ctx.drawImage(sprite(kind, gx, gy), px, py); }
+function blit(kind, px, py, gx, gy) { ctx.drawImage(sprite(kind, gx, gy), px, py, TSIZE, TSIZE); }
 
 function drawTile(px, py, tile, gx, gy) {
   switch(tile) {
@@ -779,7 +786,7 @@ function drawTile(px, py, tile, gx, gy) {
       var elemData = findEntityAt(entities.elements, gx, gy);
       var eColor = elemData ? (ALL_ELEMS[elemData.key] ? ALL_ELEMS[elemData.key].c : "#e85454") : "#e85454";
       var ecx = px + TSIZE / 2, ecy = py + TSIZE / 2;
-      ctx.drawImage(Game.gfx.gem(elemData ? elemData.key : "", eColor, TSIZE), px, py);
+      ctx.drawImage(Game.gfx.gem(elemData ? elemData.key : "", eColor, TSIZE * DENS), px, py, TSIZE, TSIZE);
       // Symbol
       if (elemData) { ctx.font = "bold 11px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineWidth = 3; ctx.strokeStyle = "#0a0c18"; ctx.strokeText(elemData.key, ecx, ecy + 1); ctx.fillStyle = "#fff"; ctx.fillText(elemData.key, ecx, ecy + 1); ctx.textBaseline = "alphabetic"; }
       break;
@@ -787,7 +794,7 @@ function drawTile(px, py, tile, gx, gy) {
     case T.POWERUP:
       var puData = findEntityAt(entities.powerups, gx, gy);
       blit("earth", px, py, gx, gy);
-      ctx.drawImage(spriteIcon("tool" + (puData ? puData.type : 0)), px, py);
+      ctx.drawImage(spriteIcon("tool" + (puData ? puData.type : 0)), px, py, TSIZE, TSIZE);
       break;
     case T.PAD: blit("earth", px, py, gx, gy); ctx.fillStyle="#111"; ctx.fillRect(px+4, py+4, TSIZE-8, TSIZE-8); ctx.fillStyle="#2a2a35"; ctx.fillRect(px+6, py+6, TSIZE-12, TSIZE-12); ctx.fillStyle="rgba(255,255,255,0.15)"; ctx.fillRect(px+6, py+6, TSIZE-12, 3); ctx.fillStyle="rgba(0,0,0,0.5)"; ctx.fillRect(px+6, py+TSIZE-9, TSIZE-12, 3); var padData = findEntityAt(entities.pads, gx, gy); if(padData) { ctx.fillStyle = ALL_ELEMS[padData.key] ? ALL_ELEMS[padData.key].c : "#fff"; ctx.font = "bold 11px monospace"; ctx.textAlign = "center"; ctx.fillText(padData.key, px+TSIZE/2, py+TSIZE/2+4); } break;
     case T.TBM:
@@ -819,10 +826,11 @@ var iconCache = {};
 function spriteIcon(kind) {
   if (iconCache[kind]) return iconCache[kind];
   var cv = document.createElement("canvas");
-  cv.width = cv.height = Math.round(TSIZE / 0.7);       // icon mode draws at 70%: size it so the sprite is one tile
+  var side = TSIZE * DENS;
+  cv.width = cv.height = Math.round(side / 0.7);       // icon mode draws at 70%: size it so the sprite is one tile
   Game.render.icon(cv, kind, false);
-  var out = document.createElement("canvas"); out.width = out.height = TSIZE;
-  var off = Math.round((cv.width - TSIZE) / 2);
+  var out = document.createElement("canvas"); out.width = out.height = side;
+  var off = Math.round((cv.width - side) / 2);
   out.getContext("2d").drawImage(cv, -off, -off);
   if (kind !== "miner" || cv.getAttribute("data-drawn")) iconCache[kind] = out;
   return out;
@@ -892,7 +900,7 @@ function drawEntities() {
     var e = entities.enemies[i], px = e.x * TSIZE, py = e.y * TSIZE;
     if (grid[e.y][e.x] === T.EARTH || grid[e.y][e.x] === T.EARTH_RICH) drawTile(px, py, grid[e.y][e.x], e.x, e.y);
     ctx.fillStyle = ENEMY_META[e.type].tint; ctx.fillRect(px, py, TSIZE, TSIZE);
-    ctx.drawImage(spriteIcon(e.type), px, py);
+    ctx.drawImage(spriteIcon(e.type), px, py, TSIZE, TSIZE);
   }
 }
 
@@ -1099,7 +1107,7 @@ function importLevel(data) {
   if (importedRun.gates || importedRun.families) toast("ℹ️ Element Run level: its quiz doors and groups are preserved on export (not editable here)");
   entities.hints = Array.isArray(data.hints) ? JSON.parse(JSON.stringify(data.hints)) : [];
   selectedHint = -1;
-  if (data.cols && data.rows) { COLS = data.cols; ROWS = data.rows; document.getElementById("grid-cols").value = COLS; document.getElementById("grid-rows").value = ROWS; canvas.width = COLS * TSIZE; canvas.height = ROWS * TSIZE; }
+  if (data.cols && data.rows) { COLS = data.cols; ROWS = data.rows; document.getElementById("grid-cols").value = COLS; document.getElementById("grid-rows").value = ROWS; sizeCanvas(); }
   if (data.grid) { grid = []; for (var y = 0; y < ROWS; y++) { grid[y] = []; for (var x = 0; x < COLS; x++) grid[y][x] = data.grid[y * COLS + x]; } }
   if (typeof data.scenario === "number" && data.scenario >= 0 && data.scenario < EDITOR_SCENARIOS.length) {
     currentScenario = data.scenario;
@@ -1422,6 +1430,8 @@ window.showPreview = function() {
   var tile = Math.max(10, Math.min(32, Math.floor(1920 / COLS), Math.floor(1200 / ROWS)));
   window.VP_COLS = COLS; window.VP_ROWS = ROWS;
   var pc = document.getElementById("preview-canvas");
+  pc.style.width = COLS * tile + "px"; pc.style.height = ROWS * tile + "px";
+  if (COLS * ROWS <= 1200) tile *= DENS;           // a very large mine stays at one pixel each, to keep it moving
   pc.width = COLS * tile; pc.height = ROWS * tile;
   gs.tile = tile;
   gs.canvas = pc;
@@ -1484,15 +1494,16 @@ var toastTimer = null; function toast(msg) { var el = document.getElementById("t
 
 // ─── Render mini tile previews on toolbar icon canvases ───
 function renderToolIcons() {
-  var SZ = 28; // icon canvas size
+  var SZ = 28 * DENS; // icon canvas size
   document.querySelectorAll(".tool-btn").forEach(function(btn) {
     var cv = btn.querySelector(".t-icon-cv");
     if (!cv) return;
+    if (cv.width !== SZ) cv.width = cv.height = SZ;
     var ic = cv.getContext("2d");
     var tool = btn.dataset.tool;
     ic.clearRect(0, 0, SZ, SZ);
 
-    // Scale factor: our tile is 32px but icon is 28px
+    // Scale factor: our tile is 32px but the icon is shown at 28px
     var sc = SZ / TSIZE;
     ic.save();
     ic.scale(sc, sc);
@@ -1501,8 +1512,8 @@ function renderToolIcons() {
     var TOOL_SPRITE = {"earth": "earth", "earth_rich": "rich", "rock": "rock", "boulder": "boulder", "empty": "empty", "wall": "wall", "key": "key", "door": "door", "hazard": "barrel", "roll_barrel": "rollbarrel", "water": "water", "water_src": "watersrc", "lava": "lava", "lava_src": "lavasrc", "ice": "ice", "web": "web", "spider_nest": "nest", "basalt": "basalt", "cart": "cart", "cart_bounce": "roguecart", "shaft_lift": "lift", "gas": "gas", "gas_src": "gaspipe", "player": "miner", "exit": "exit", "logic_door": "logicdoor", "bat": "bat", "snake": "snake", "crab": "crab", "spider": "spider", "element": "gem", "powerup": "tool0", "pad": "pad"};
     if (TOOL_SPRITE[tool]) {
       var backed = { boulder: 1, key: 1, bat: 1, snake: 1, crab: 1, spider: 1, element: 1, powerup: 1, player: 1, cart: 1, cart_bounce: 1, shaft_lift: 1 };
-      if (backed[tool]) ic.drawImage(sprite("empty"), 0, 0);
-      ic.drawImage(backed[tool] ? spriteIcon(TOOL_SPRITE[tool]) : sprite(TOOL_SPRITE[tool]), 0, 0);
+      if (backed[tool]) ic.drawImage(sprite("empty"), 0, 0, TSIZE, TSIZE);
+      ic.drawImage(backed[tool] ? spriteIcon(TOOL_SPRITE[tool]) : sprite(TOOL_SPRITE[tool]), 0, 0, TSIZE, TSIZE);
       ic.restore();
       return;
     }

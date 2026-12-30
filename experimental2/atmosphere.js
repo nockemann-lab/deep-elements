@@ -12,7 +12,7 @@
 
 (function() {
   const s = Game.state, gfx = Game.gfx, scenery = Game.scenery;
-  const { Pixels, cached, grain, mix } = scenery;
+  const { Art, UNITS, cached, mix } = scenery;
   const TAU = Math.PI * 2;
 
   // Cells that were open cave when the level began. They carry growth and
@@ -27,138 +27,188 @@
   // ─── Pictures ───
   const key = (name, pick) => name + pick + scenery.current + gfx.tile;
 
+  // All drawn on a sheet of UNITS by UNITS. What runs along an edge starts and
+  // ends at the same height, so it carries on into the next tile.
+  const N = UNITS;
+
+  // an uneven line across the sheet: [x, height] from one side to the other
+  function contour(R, ends, low, high, points) {
+    const out = [[-1, ends]];
+    for (let i = 0; i < points; i++) out.push([(i + .3 + R() * .4) * N / points, low + R() * (high - low)]);
+    return out.concat([[N + 1, ends]]);
+  }
+  // everything between that line and the floor
+  function mound(art, line, c, sink) {
+    const g = art.g, p = line.map(q => [q[0], N - q[1] + (sink || 0)]);
+    g.beginPath(); g.moveTo(-1, N + 1); g.lineTo(p[0][0], p[0][1]);
+    for (let i = 1; i < p.length - 1; i++) g.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2);
+    g.lineTo(N + 1, p[p.length - 1][1]); g.lineTo(N + 1, N + 1); g.closePath();
+    g.fillStyle = c; g.fill();
+  }
+
   function floorTrim(pick) {
     return cached(key("floor", pick), () => {
-      const n = grain(gfx.tile), art = new Pixels(n, n), R = gfx.terrainRng(500 + pick * 31), b = scenery.biome(), c = b.trimRamp;
-      let swell = 1 + R() * 2;
-      for (let x = 0; x < n; x++) {
-        swell = Math.max(1, Math.min(3.4, swell + (R() - .5) * 1.3));
-        const low = Math.round(swell);
-        if (b.trim === "moss") {
-          const blade = R() < .3 ? low + 1 + Math.floor(R() * 3) : low;
-          art.rect(x, n - blade, 1, blade, c[1]);
-          art.set(x, n - blade, c[2]); art.set(x, n - 1, c[0]);
-        } else if (b.trim === "snow") {
-          art.rect(x, n - low - 1, 1, low + 1, c[1]);
-          art.set(x, n - low - 1, c[2]); art.set(x, n - 1, c[0]);
-        } else if (b.trim === "salt") {
-          const cube = x % 4 === 0 && R() < .5 ? 2 : 0;
-          art.rect(x, n - low, 1, low, c[1]); art.set(x, n - low, c[2]);
-          if (cube) art.rect(x, n - low - 2, 2, 2, c[2]).set(x + 1, n - low - 1, c[0]);
-        } else {
-          art.rect(x, n - Math.min(2, low), 1, Math.min(2, low), c[0]);
-          if (R() < .34) art.set(x, n - low, c[1]);
-          if (R() < .1) art.set(x, n - 1, c[2]);
+      const art = new Art(gfx.tile), R = gfx.terrainRng(500 + pick * 31), b = scenery.biome(), c = b.trimRamp;
+      if (b.trim === "moss") {
+        const blades = [];
+        for (let i = 0; i < 19; i++) blades.push({ x: (i + R()) * N / 19, h: R() < .3 ? 3.6 + R() * 2.6 : 1.8 + R() * 1.7, lean: (R() - .5) * 2.2 });
+        const blade = (p, w, c1) => art.shape([[p.x - w, N], [p.x - w * .5 + p.lean * .35, N - p.h * .6], [p.x + p.lean, N - p.h], [p.x + w * .6 + p.lean * .3, N - p.h * .55], [p.x + w, N]], c1);
+        blades.forEach((p, i) => { if (i % 2) blade(p, .55, c[0]); });
+        mound(art, contour(R, 1.5, 1, 2.2, 5), c[1]);
+        blades.forEach((p, i) => { if (i % 2 === 0) blade(p, .5, i % 4 ? c[1] : mix(c[1], c[2], .7)); });
+        for (let i = 0; i < 9; i++) art.dot(R() * N, N - .5 - R() * 1.1, .3 + R() * .25, c[2]);
+        art.rect(0, N - .45, N, .45, c[0]);
+      } else if (b.trim === "snow") {
+        const line = contour(R, 2.4, 1.8, 4, 4);
+        mound(art, line, c[2]); mound(art, line, mix(c[1], c[2], .35), .7); mound(art, line, c[0], 2.1);
+        for (let i = 0; i < 4; i++) art.dot(R() * N, N - 1 - R(), .22, "#ffffff");
+      } else if (b.trim === "salt") {
+        const line = contour(R, 1.4, 1, 2.2, 5);
+        for (let i = 0; i < 4; i++) {
+          // halite grows as cubes
+          const x = 1 + (i + R() * .7) * N / 4.4, a = .9 + R() * 1.1, y = N - 1 - a * 1.6;
+          art.shape([[x, y - a * .5], [x + a, y], [x, y + a * .5], [x - a, y]], c[2]);
+          art.shape([[x - a, y], [x, y + a * .5], [x, y + a * 2], [x - a, y + a * 1.5]], c[1]);
+          art.shape([[x + a, y], [x, y + a * .5], [x, y + a * 2], [x + a, y + a * 1.5]], c[0]);
         }
+        mound(art, line, c[2]); mound(art, line, c[1], .5);
+      } else {
+        for (let i = 0; i < 15; i++) {
+          const x = R() * N, r = .4 + R() * R() * 1.3, y = N - r * .55;
+          art.dot(x, y, r, c[0], r * .75).dot(x - r * .15, y - r * .2, r * .72, i % 5 === 0 ? c[2] : c[1], r * .42);
+        }
+        mound(art, contour(R, .7, .4, 1.1, 5), c[0]);
       }
-      return art.canvas(gfx.tile);
+      return art.canvas();
     });
   }
 
   function ceilingTrim(pick) {
     return cached(key("ceiling", pick), () => {
-      const n = grain(gfx.tile), art = new Pixels(n, n), R = gfx.terrainRng(700 + pick * 53), b = scenery.biome();
+      const art = new Art(gfx.tile), R = gfx.terrainRng(700 + pick * 53), b = scenery.biome();
       const icy = b.trim === "snow" || b.trim === "salt", stone = icy ? b.trimRamp : [b.earth[0], b.earth[1], b.earth[3]];
-      for (let x = 0; x < n; x++) if (R() < .8) art.rect(x, 0, 1, 1 + Math.floor(R() * 2), stone[0]);
+      const spike = (x, w, h, lean) => {
+        const tip = [x + lean, h];
+        art.shape([[x - w, -.5], [x - w * .55 + lean * .3, h * .4], tip, [x + w * .6 + lean * .3, h * .36], [x + w, -.5]], stone[1]);
+        art.shape([[x + w * .15, -.5], [x + w * .2 + lean * .3, h * .4], tip, [x + w * .6 + lean * .3, h * .36], [x + w, -.5]], mix(stone[0], stone[1], icy ? .35 : .15));
+        art.line([[x - w * .75, .2], [x - w * .4 + lean * .3, h * .42], [x + lean * .8, h * .86]], .35, stone[2]);
+      };
       const spikes = 2 + Math.floor(R() * 3);
-      for (let i = 0; i < spikes; i++) {
-        const w = 2 + Math.floor(R() * 3), h = 3 + Math.floor(R() * n * .28), x0 = Math.floor(R() * (n - w));
-        for (let y = 0; y < h; y++) {
-          const half = Math.max(1, Math.round(w * (1 - y / h)));
-          art.rect(x0 + Math.floor((w - half) / 2), y, half, 1, stone[1]);
-          art.set(x0 + Math.floor((w - half) / 2), y, stone[2]);
-        }
-      }
+      for (let i = 0; i < spikes; i++) spike(1.8 + (i + R() * .8) * (N - 4) / spikes, .9 + R() * 1.1, 3.2 + R() * N * .28, (R() - .5) * .8);
+      // the broken edge they hang from
+      const g = art.g, edge = contour(R, .9, .5, 2, 8);
+      g.beginPath(); g.moveTo(-1, -1); edge.forEach(p => g.lineTo(p[0], p[1])); g.lineTo(N + 1, -1); g.closePath();
+      g.fillStyle = stone[0]; g.fill();
       if (b.trim === "moss") for (let i = 0; i < 2; i++) {
         // hanging vines
-        let x = Math.floor(R() * n);
-        const h = 4 + Math.floor(R() * n * .42);
-        for (let y = 0; y < h; y++) {
-          if (y % 4 === 3) x += R() < .5 ? -1 : 1;
-          art.set(x, y, b.trimRamp[1]);
-          if (y % 3 === 1) art.set(x + (y % 2 ? 1 : -1), y, b.trimRamp[2]);
+        const x = 2 + R() * (N - 4), h = 5 + R() * N * .4, bend = (R() - .5) * 3, at = v => [x + Math.sin(v * 3 + i) * .9 + bend * v * v, h * v];
+        art.line([at(0), at(.25), at(.5), at(.75), at(1)], .42, b.trimRamp[1]);
+        for (let k = 1; k < h / 1.5; k++) {
+          const p = at(k * 1.5 / h), side = k % 2 ? 1 : -1;
+          art.dot(p[0] + side * .7, p[1] + .2, .75, k % 3 ? b.trimRamp[1] : b.trimRamp[2], .4, side * .6);
         }
       }
-      return art.canvas(gfx.tile);
+      return art.canvas();
     });
   }
 
   // Broken earth along the side of an opening; `turn` quarter turns clockwise from the top
   function raggedEdge(pick, turn, rocky) {
     return cached(key("edge" + turn + (rocky ? "r" : "e"), pick), () => {
-      const n = grain(gfx.tile), art = new Pixels(n, n), R = gfx.terrainRng(300 + pick * 17), ramp = scenery.biome()[rocky ? "rock" : "earth"];
-      let depth = R() * 2;
-      for (let i = 0; i < n; i++) {
-        depth = Math.max(0, Math.min(rocky ? 1.6 : 2.6, depth + (R() - .5) * 1.7));
-        const d = Math.round(depth);
-        for (let k = 0; k < d; k++) {
-          const c = k === d - 1 ? ramp[0] : ramp[turn === 2 ? 3 : 2];
-          if (turn === 0) art.set(i, k, c);
-          else if (turn === 1) art.set(n - 1 - k, i, c);
-          else if (turn === 2) art.set(i, n - 1 - k, c);
-          else art.set(k, i, c);
-        }
-      }
-      return art.canvas(gfx.tile);
+      const art = new Art(gfx.tile), R = gfx.terrainRng(300 + pick * 17), ramp = scenery.biome()[rocky ? "rock" : "earth"], g = art.g;
+      g.translate(N / 2, N / 2); g.rotate(turn * Math.PI / 2); g.translate(-N / 2, -N / 2);
+      const edge = contour(R, .6, .15, rocky ? 1.5 : 2.3, rocky ? 6 : 10);
+      const fill = (c, back) => {
+        g.beginPath(); g.moveTo(-1, -1); edge.forEach(p => g.lineTo(p[0], p[1] - back)); g.lineTo(N + 1, -1); g.closePath();
+        g.fillStyle = c; g.fill();
+      };
+      fill(ramp[0], 0); fill(ramp[turn === 2 ? 3 : 2], .75);
+      return art.canvas();
     });
   }
 
   const PROPS = {
     crystals(art, n, b, R) {
-      const x0 = Math.floor(n * (.2 + R() * .45));
-      [[0, .36, 3], [3, .5, 3], [-2, .24, 2], [6, .27, 2]].forEach((p, i) => {
-        const h = Math.round(n * p[1] * (.75 + R() * .4)), x = x0 + p[0], c = i % 2 ? b.glow2 : b.glow;
-        art.rect(x, n - h, p[2], h, mix(c, "#0c1030", .32));
-        art.rect(x, n - h, 1, h, c);
-        art.set(x + 1, n - h - 1, "#ffffff");
-        art.set(x, n - h, "#ffffff");
+      const x0 = n * (.24 + R() * .42);
+      [[-1.6, .26, 1, -.24], [6, .28, 1, .3], [.4, .37, 1.35, -.08], [3.4, .52, 1.6, .1]].forEach((p, i) => {
+        const h = n * p[1] * (.78 + R() * .35), c = i % 2 ? b.glow2 : b.glow, w = p[2], x = x0 + p[0], g = art.g;
+        // a six-sided point: lit face, broad face, dark face
+        g.save(); g.translate(x, n + .4); g.rotate(p[3]);
+        art.shape([[-w, 0], [-w, -h * .74], [-w * .1, -h], [-w * .35, -h * .7], [-w * .35, 0]], mix(c, "#ffffff", .5));
+        art.shape([[-w * .35, 0], [-w * .35, -h * .7], [-w * .1, -h], [w * .5, -h * .7], [w * .5, 0]], mix(c, "#0c1030", .12));
+        art.shape([[w * .5, 0], [w * .5, -h * .7], [-w * .1, -h], [w, -h * .72], [w, 0]], mix(c, "#0c1030", .46));
+        art.line([[-w * .35, -h * .08], [-w * .35, -h * .7], [-w * .1, -h]], .22, "#ffffff");
+        g.restore();
       });
     },
     mushrooms(art, n, b, R) {
-      [[.24, .34, 7], [.52, .2, 5]].forEach((p, i) => {
-        const x = Math.floor(n * (p[0] + R() * .16)), h = Math.round(n * p[1]), w = p[2], c = i ? b.glow : b.glow2;
-        art.rect(x + (w >> 1), n - h, 1 + (w > 5 ? 1 : 0), h, "#e9dfcf");
-        art.rect(x + 1, n - h - 2, w - 2, 1, c);
-        art.rect(x, n - h - 1, w, 2, mix(c, "#2a1038", .28));
-        art.set(x + 2, n - h - 1, "#ffffff");
+      [[.3, .36, 3.7], [.62, .22, 2.6]].forEach((p, i) => {
+        const x = n * (p[0] + R() * .14), h = n * p[1], w = p[2], c = i ? b.glow : b.glow2, g = art.g, top = n - h;
+        art.shape([[x - w * .2, top], [x - w * .27, n], [x + w * .3, n], [x + w * .2, top]], "#d9cdbb");
+        art.shape([[x - w * .2, top], [x - w * .27, n], [x - w * .02, n], [x, top]], "#f6eee0");
+        art.dot(x, top + .1, w * .86, mix(c, "#1c0a2c", .62), w * .26);                    // the gills in shadow
+        g.beginPath(); g.moveTo(x - w, top + .15); g.bezierCurveTo(x - w * .95, top - w * 1.15, x + w * .95, top - w * 1.15, x + w, top + .15);
+        g.quadraticCurveTo(x, top - w * .22, x - w, top + .15); g.closePath();
+        const shade = g.createLinearGradient(x - w, top - w, x + w, top);
+        shade.addColorStop(0, mix(c, "#ffffff", .35)); shade.addColorStop(.45, c); shade.addColorStop(1, mix(c, "#2a1038", .45));
+        g.fillStyle = shade; g.fill();
+        art.dot(x - w * .38, top - w * .42, w * .15, "#ffffff", w * .1, -.4).dot(x + w * .14, top - w * .58, w * .12, "#ffffff", w * .08).dot(x + w * .5, top - w * .27, w * .1, "#ffffff", w * .07, .4);
       });
     },
     stones(art, n, b, R) {
-      let x = Math.floor(n * (.1 + R() * .4));
+      let x = n * (.12 + R() * .38);
       for (let i = 0; i < 3; i++) {
-        const w = 3 + Math.floor(R() * 4), h = 2 + Math.floor(R() * 2);
-        art.rect(x, n - h, w, h, b.rock[2]).rect(x + 1, n - h - 1, w - 2, 1, b.rock[3]).rect(x, n - 1, w, 1, b.rock[0]);
-        x += w - 1;
+        const w = 1.7 + R() * 1.9, h = 1.5 + R() * 1.4;
+        x += w * .8;
+        const p = [[-1, 0], [-.92, -.55], [-.4, -1], [.35, -.92], [.9, -.5], [1, 0]].map(q => [x + q[0] * w, n + q[1] * h * (.9 + R() * .2)]);
+        art.shape(p, b.rock[2]);
+        art.shape([p[1], p[2], p[3], [x + w * .1, n - h * .5]], b.rock[4]);
+        art.shape([p[3], p[4], p[5], [x + w * .3, n], [x + w * .1, n - h * .5]], b.rock[1]);
+        x += w * .7;
       }
     },
     fern(art, n, b, R) {
-      const x = Math.floor(n * (.3 + R() * .4)), c = b.trimRamp;
-      for (let i = -2; i <= 2; i++) {
-        const h = Math.round(n * (.38 - Math.abs(i) * .07));
-        for (let y = 0; y < h; y++) art.set(Math.round(x + i * y * y / h * .3), n - 1 - y, y > h * .6 ? c[2] : c[1]);
+      const x = n * (.34 + R() * .32), c = b.trimRamp;
+      for (let i = -3; i <= 3; i++) {
+        const h = n * (.42 - Math.abs(i) * .055), at = v => [x + i * v * v * 2.3, n - h * v * (1 - Math.abs(i) * .07 * v)];
+        art.line([at(0), at(.35), at(.7), at(1)], .35, c[1]);
+        for (let k = 2; k < 9; k++) {
+          const v = k / 9, p = at(v), w = (1 - v) * 1.4 + .35, turn = i * .25 * v;
+          art.dot(p[0] - w * .7, p[1] - .1, w * .7, v > .6 ? c[2] : c[1], .3, .5 + turn).dot(p[0] + w * .7, p[1] - .1, w * .7, v > .45 ? c[2] : c[1], .3, -.5 + turn);
+        }
       }
     },
     lantern(art, n) {
-      const x = Math.floor(n / 2), top = Math.round(n * .26);
-      art.rect(x, 0, 1, top, "#3b2b22");
-      art.rect(x - 1, top, 3, 1, "#6d4c2c").rect(x - 3, top + 1, 7, 1, "#8a6236");
-      art.rect(x - 2, top + 2, 5, 5, "#ffc04a").rect(x - 1, top + 3, 3, 3, "#fff3c0");
-      art.rect(x - 3, top + 2, 1, 5, "#5b3f26").rect(x + 3, top + 2, 1, 5, "#5b3f26");
-      art.rect(x - 3, top + 7, 7, 1, "#8a6236").rect(x - 1, top + 8, 3, 1, "#5b3f26");
+      const x = n / 2, top = n * .26, g = art.g;
+      art.line([[x, -.5], [x, top - 1]], .4, "#4b382c");
+      g.strokeStyle = "#8a6236"; g.lineWidth = .5; g.beginPath(); g.arc(x, top + .3, 1.5, Math.PI, 0); g.stroke();
+      art.shape([[x - 1.4, top + .2], [x + 1.4, top + .2], [x + 3.1, top + 2], [x - 3.1, top + 2]], "#8a6236");
+      art.shape([[x - 1.4, top + .2], [x, top + .2], [x - .6, top + 2], [x - 3.1, top + 2]], "#b98a50");
+      const glass = g.createRadialGradient(x, top + 4.7, .2, x, top + 4.5, 3.4);
+      glass.addColorStop(0, "#fffbe4"); glass.addColorStop(.4, "#ffdf86"); glass.addColorStop(1, "#ee9426");
+      g.fillStyle = glass; g.fillRect(x - 2.5, top + 2, 5, 5);
+      art.shape([[x, top + 3], [x + .7, top + 4.8], [x, top + 5.8], [x - .7, top + 4.8]], "#ffffff");
+      [-2.6, -.12, 2.3].forEach((d, i) => art.rect(x + d, top + 2, i === 1 ? .24 : .4, 5, "#5b3f26"));
+      art.rect(x - 3.1, top + 6.9, 6.2, .9, "#8a6236").rect(x - 3.1, top + 6.9, 6.2, .3, "#b98a50").rect(x - 1.4, top + 7.8, 2.8, .7, "#5b3f26");
     },
     timber(art, n) {
       // two pit props under a lintel, kept dark: they stand at the back
-      const dark = "#2a1b16", mid = "#4b3224", lit = "#6a4a31";
-      art.rect(0, 1, n, 3, mid).rect(0, 1, n, 1, lit).rect(0, 4, n, 1, dark);
-      [1, n - 4].forEach(x => { art.rect(x, 4, 3, n - 4, mid).rect(x, 4, 1, n - 4, lit).rect(x + 2, 4, 1, n - 4, dark); });
-      art.rect(4, 5, 2, 1, dark).rect(n - 6, 5, 2, 1, dark);
+      const dark = "#2a1b16", mid = "#4b3224", lit = "#6a4a31", R = gfx.terrainRng(61);
+      [1, n - 4].forEach(x => {
+        art.rect(x, 4, 3, n - 4, mid).rect(x, 4, .7, n - 4, lit).rect(x + 2.3, 4, .7, n - 4, dark);
+        for (let i = 0; i < 4; i++) { const gx = x + .9 + R() * 1.2, y = 5 + R() * 9; art.line([[gx, y], [gx + .25, y + 2], [gx, y + 4]], .18, i % 2 ? dark : lit); }
+      });
+      art.rect(-1, 1, n + 2, 3.2, mid).rect(-1, 1, n + 2, .6, lit).rect(-1, 3.8, n + 2, .7, dark);
+      for (let i = 0; i < 5; i++) { const x = R() * n, y = 2 + R() * 1.4; art.line([[x, y], [x + 2, y + .15], [x + 4.5, y]], .18, dark); }
+      art.shape([[4, 4.4], [6.2, 4.4], [4, 6.6]], dark).shape([[n - 4, 4.4], [n - 6.2, 4.4], [n - 4, 6.6]], dark);
+      [2.5, n - 2.5].forEach(x => art.dot(x, 2.6, .42, "#8b8590").dot(x - .1, 2.5, .2, "#c9c4cc"));
     }
   };
   function prop(name, pick) {
     return cached(key("prop" + name, pick), () => {
-      const n = grain(gfx.tile), art = new Pixels(n, n);
-      PROPS[name](art, n, scenery.biome(), gfx.terrainRng(40 + pick * 97));
-      return art.canvas(gfx.tile);
+      const art = new Art(gfx.tile);
+      PROPS[name](art, N, scenery.biome(), gfx.terrainRng(40 + pick * 97));
+      return art.canvas();
     });
   }
 
@@ -206,16 +256,18 @@
       const seed = gfx.cellRand(x, y, 61 + i * 5);
       if (seed > .5) continue;
       const phase = (gfx.animFrame * (.004 + seed * .006) * Math.abs(b.drift) + gfx.cellRand(x, y, 62 + i)) % 1;
-      const size = Math.max(1, Math.round(tile * (.03 + seed * .05)));
+      const size = Math.max(.7, tile * (.017 + seed * .027));
       ctx.globalAlpha = Math.sin(phase * Math.PI) * (.8 - distance * .08);
       ctx.fillStyle = b.mote[seed < .25 ? 0 : 1];
-      ctx.fillRect(Math.round(px + tile * (.5 + .36 * Math.sin(phase * 4 + seed * 30))), Math.round(py + tile * (b.drift > 0 ? phase : 1 - phase)), size, size);
+      ctx.beginPath();
+      ctx.arc(px + tile * (.5 + .36 * Math.sin(phase * 4 + seed * 30)), py + tile * (b.drift > 0 ? phase : 1 - phase), size, 0, TAU);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
   }
 
   // ─── Light ───
-  const SCALE = 1 / 8;
+  const LIGHT_TILE = 5.5;      // pixels of the light picture to a tile, whatever the screen
   const glowMap = document.createElement("canvas"), lightMap = document.createElement("canvas");
   let beamAngle = 0;
 
@@ -249,9 +301,9 @@
     const ctx = gfx.ctx, tile = gfx.tile, canvas = s.canvas;
     if (s.previewMode) { dressed = []; return; }
     const width = canvas.width + tile * 2, height = canvas.height + tile * 2;
-    const w = Math.ceil(width * SCALE), h = Math.ceil(height * SCALE);
+    const scale = Math.min(1 / 4, LIGHT_TILE / tile), w = Math.ceil(width * scale), h = Math.ceil(height * scale);
     [glowMap, lightMap].forEach(c => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } });
-    const g = glowMap.getContext("2d"), unit = tile * SCALE;
+    const g = glowMap.getContext("2d"), unit = tile * scale;
     g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
     g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
     g.globalCompositeOperation = "lighter";
